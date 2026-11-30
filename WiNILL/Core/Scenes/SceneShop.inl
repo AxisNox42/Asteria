@@ -408,6 +408,8 @@ void Scene_Shop(const SceneCtx& c) {
     static float s_tabHov[kTabCount] = {};
     static float s_cellHov[kMaxEntries] = {};
     static float s_cellSel[kMaxEntries] = {};
+    // 0..1 per cell: how far it is dimmed for being unaffordable (-1 = snap on next draw).
+    static float s_cellDim[kMaxEntries] = {};
     static int   s_selKey = -1;
     static float s_scroll = 0.0f, s_scrollTarget = 0.0f;
     static float s_detailT = 1.0f;
@@ -433,6 +435,7 @@ void Scene_Shop(const SceneCtx& c) {
         s_detailT = 1.0f; s_buyFlashT = 1.0f;
         for (float& v : s_cellHov) v = 0.0f;
         for (float& v : s_cellSel) v = 0.0f;
+        for (float& v : s_cellDim) v = -1.0f;
         s_tourStep = 0; s_tourT = 0.0f;
     }
     g_ShopEntryT = std::min(1.0f, g_ShopEntryT + dt);
@@ -685,6 +688,7 @@ void Scene_Shop(const SceneCtx& c) {
                 Audio::Play(Audio::Cue::UiTab);
                 s_tab = t; s_selKey = -1; s_scroll = s_scrollTarget = 0.0f;
                 for (float& v : s_cellSel) v = 0.0f;
+                for (float& v : s_cellDim) v = -1.0f;
             }
             const bool sel = s_tab == t;
             const float a = (sel ? 1.0f : 0.58f + 0.30f * s_tabHov[t]) * wakeTitle;
@@ -758,6 +762,13 @@ void Scene_Shop(const SceneCtx& c) {
                 } else {
                     name = ALL_AUGS[e.id].locName[LangIndex()];
                 }
+                // Not enough stardust for the next level: the glyph, name and price go
+                // dim (no plate over the cell). Maxed cells stay lit. Hovering or
+                // selecting a dim cell brings it partway back so it stays readable.
+                const bool cantAfford = e.kind == Kind::Meta && !maxed && price >= 0 && g_Coins < price;
+                if (s_cellDim[i] < 0.0f) s_cellDim[i] = cantAfford ? 1.0f : 0.0f;
+                else s_cellDim[i] = UiApproach(s_cellDim[i], cantAfford ? 1.0f : 0.0f, dt, 12.0f);
+                const float dimK = 1.0f - s_cellDim[i] * (0.62f - 0.22f * std::max(hv, sa));
 
                 const float cw = cellW - 8.0f * ui;
                 const float cx = x + cw * 0.5f;
@@ -799,7 +810,7 @@ void Scene_Shop(const SceneCtx& c) {
                 }
 
                 // Glyph.
-                const float ga = a;
+                const float ga = a * dimK;
                 if (e.kind == Kind::Meta) ShopDrawMetaGlyph(e.id, cx, gy, gs, e.r, e.g, e.b, ga);
                 else ShopDrawPayloadGlyph(ALL_AUGS[e.id].type, cx, gy, gs, e.r, e.g, e.b, ga);
                 if (owned && e.kind != Kind::Aug) {
@@ -807,9 +818,9 @@ void Scene_Shop(const SceneCtx& c) {
                     // (on the corner it crossed the octagon's cut edge).
                     const float mx0 = cx + gs * 0.62f, my0 = gy - gs * 0.60f;
                     LogoLine(mx0 - 5.0f * ui, my0 + 1.0f * ui, mx0 - 1.5f * ui, my0 + 5.0f * ui,
-                             1.8f * ui, 0.60f, 1.0f, 0.70f, 0.95f * wk);
+                             1.8f * ui, 0.60f, 1.0f, 0.70f, 0.95f * wk * dimK);
                     LogoLine(mx0 - 1.5f * ui, my0 + 5.0f * ui, mx0 + 6.0f * ui, my0 - 4.0f * ui,
-                             1.8f * ui, 0.60f, 1.0f, 0.70f, 0.95f * wk);
+                             1.8f * ui, 0.60f, 1.0f, 0.70f, 0.95f * wk * dimK);
                 }
 
                 // Name and price.
@@ -832,7 +843,7 @@ void Scene_Shop(const SceneCtx& c) {
                     nameW = g_TextS.Width(label.c_str(), nameSc);
                 }
                 drawText(g_TextS, label.c_str(), cx - nameW * 0.5f,
-                         y + 76.0f * ui, nameSc, 0.88f, 0.94f, 1.0f, (0.72f + 0.2f * hv + 0.08f * sa) * wk);
+                         y + 76.0f * ui, nameSc, 0.88f, 0.94f, 1.0f, (0.72f + 0.2f * hv + 0.08f * sa) * wk * dimK);
                 wchar_t line[40] = L"";
                 float pr = 1.0f, pg = 0.84f, pb = 0.34f;
                 if (e.kind == Kind::Aug) {
@@ -848,10 +859,13 @@ void Scene_Shop(const SceneCtx& c) {
                         swprintf_s(line, L"%ls  Lv%d/%d", num, lv, maxLv);
                     else
                         swprintf_s(line, L"%ls", num);
+                    // Unaffordable price: gold fades to a grey blue.
+                    const float d = std::max(0.0f, s_cellDim[i]);
+                    pr += (0.56f - pr) * d; pg += (0.64f - pg) * d; pb += (0.76f - pb) * d;
                 }
                 drawText(g_TextS, line, cx - std::min(g_TextS.Width(line, sSmall), cw - 6.0f * ui) * 0.5f,
                          y + 76.0f * ui + g_TextS.Height(name, sSmall) + 8.0f * ui, sSmall,
-                         pr, pg, pb, (0.80f + 0.2f * hv) * wk, cw - 6.0f * ui);
+                         pr, pg, pb, (0.80f + 0.2f * hv) * wk * dimK, cw - 6.0f * ui);
             }
         }
         BatchFlush();
