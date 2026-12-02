@@ -559,7 +559,12 @@ void ApplyVerbs(Bullet& b, float tx, float ty, const VerbRoll& rolled) {
     // Tracking Rounds only bends gently (1.5 rad/s, was 3.0: it hit almost everything); Hunter stays strong.
     // A mortar shell is not steered: it lands on the aimed spot.
     if ((o.V_HOMING || o.V_HUNTER) && !(b.synFlags & synf::Lob)) { b.homing = true; b.homingTurn = o.V_HUNTER ? 4.0f * (1.0f + UPB(V_HUNTER)) : 1.5f * (1.0f + UPA(V_HOMING));
-        if (!o.V_HUNTER) b.dmgMult *= 1.0f + UPB(V_HOMING); }
+        if (!o.V_HUNTER) b.dmgMult *= 1.0f + UPB(V_HOMING);
+        // Aimed: lock the enemy nearest the cursor (tx, ty) at fire time, not the one nearest the
+        // ship (a shot leaving the ship used to curve off to the enemy beside it and miss the aim).
+        b.homingAnchored = true; b.homingAnchorX = tx; b.homingAnchorY = ty;
+        float lx = 0.0f, ly = 0.0f;
+        LockHomingTarget(g_MonsterManager, b, lx, ly); }
     if (o.V_BLAST) b.blastPct = UPA(V_BLAST);
     if (o.V_MARK) b.synFlags |= synf::Mark;
     if (o.V_BURN) b.synFlags |= synf::Burn;
@@ -1583,6 +1588,46 @@ void Shape(const Bullet& base, float px, float py, float tx, float ty, std::vect
         b.synLandDist = std::hypot(b.synTx - b.x, b.synTy - b.y);
         out.push_back(b);
     }
+    // Aimed homing in a volley of several shots (spray side shots, shotgun pellets, extra shots):
+    // the copies above carry the centre shot's lock, so every shot chased the same enemy along the
+    // same line and the volley looked like one bullet. Each shot aims at its own point (its own
+    // direction, at the cursor's distance), the shots nearest the aim pick first and prefer an enemy
+    // no other shot took, and each keeps its side offset (homingSide) until it closes in.
+    {
+        static std::vector<size_t> order;
+        order.clear();
+        for (size_t i = 0; i < out.size(); ++i)
+            if (out[i].homingAnchored && out[i].homing && !(out[i].synFlags & (synf::Orbit | synf::Mine | synf::Lob)))
+                order.push_back(i);
+        if (order.size() > 1) {
+            const float dist = std::max(1.0f, std::hypot(tx - px, ty - py));
+            const float aimAng = std::atan2(ty - py, tx - px);
+            auto offOf = [&](const Bullet& b) {
+                float d = std::atan2(b.dirY, b.dirX) - aimAng;
+                while (d > kPi) d -= 2.0f * kPi;
+                while (d < -kPi) d += 2.0f * kPi;
+                return d;
+            };
+            std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+                return std::fabs(offOf(out[a])) < std::fabs(offOf(out[b]));
+            });
+            static std::vector<const void*> taken;
+            taken.clear();
+            for (const size_t i : order) {
+                Bullet& b = out[i];
+                const float off = offOf(b);
+                b.homingAnchorX = px + b.dirX * dist; b.homingAnchorY = py + b.dirY * dist;
+                b.homingSide = 0.0f;
+                float lx = 0.0f, ly = 0.0f;
+                if (!LockHomingTarget(g_MonsterManager, b, lx, ly, taken.data(), (int)taken.size())) continue;
+                // Only a shot sharing its target with another shot keeps its side offset: one with an
+                // enemy of its own already comes in from its own side (an offset sent it wide).
+                if (std::find(taken.begin(), taken.end(), b.homingLock) != taken.end())
+                    { b.homingSide = std::clamp(off * dist, -120.0f, 120.0f); b.homingSideDist = dist; }
+                else taken.push_back(b.homingLock);
+            }
+        }
+    }
     // Echo: the same volley again a moment later.
     if (o.Y_ECHO && newShot) {   // a beam is one shot: one echo of it, not one per 0.1 s tick
         Echo e; e.t = 0.2f; e.shots = out;
@@ -1723,6 +1768,7 @@ void OnBulletHit(const Bullet& b, const void* target, float x, float y, bool cri
             c.sizeScale = b.sizeScale * 0.75f;
             c.synGrowBase = b.synGrowBase * 0.75f;   // a growing child grows from its own smaller size, not back to the parent's
             c.splitCount = 0; c.splitSpent = true; c.synRicochet = 0;
+            c.homingAnchored = false; c.homingLock = nullptr;   // a child homes on the enemy nearest it, not the parent's aim
             c.synTrailChain = 0; c.synTrailAt = c.traveled;   // its own tail, from the split point
             if (!b.piercing && c.pierceLeft > 0) --c.pierceLeft;   // the parent spends one on this hit
             if (b.synFlags & synf::Hitscan) {

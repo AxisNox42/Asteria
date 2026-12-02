@@ -150,7 +150,7 @@ inline const std::vector<Aug>& Table() {
         T_PIERCE, 0, false, Fx{}.pierce_(2)},
     {"V_SPLIT",   "갈래 분열탄",     "첫 명중 시 3방향으로 분열 (피해 28%)", Rar::Epic, Role::Verb,
         T_SPLIT, 0, false, Fx{}.split_(3).splitDmg_(0.28f)},
-    {"V_HOMING",  "추적 유도탄",     "가까운 적 쪽으로 완만히 휨", Rar::Rare, Role::Verb,
+    {"V_HOMING",  "추적 유도탄",     "조준한 곳 근처의 적 쪽으로 완만히 휨", Rar::Rare, Role::Verb,
         T_HOMING, 0, false, Fx{}.homing_(0.17f)},
     {"V_BLAST",   "착탄 파열탄",     "맞힌 자리 주변 1○ 안에 작은 폭발 (탄 피해의 30%)", Rar::Epic, Role::Verb,
         T_BLAST, 0, false, Fx{}.blast_(0.30f)},

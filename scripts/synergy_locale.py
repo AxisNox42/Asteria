@@ -16,7 +16,7 @@ LOC = {
     "V_RICOCHET": ("Target Ricochet", "標的反射弾", "Instead of ending on a hit, the shot turns once toward the nearest other enemy within 8○ and flies on (the enemy just hit is skipped; pierce is used first, then the turn; the turn counts as 1 bounce)", "命中で終わる代わりに、8○以内で最も近い別の敵へ1回曲がって飛び続ける (命中した敵は除外、貫通が残っていれば貫通を先に使い、その後に曲がる、曲がると跳ね返り1回として数える)"),
     "V_PIERCE": ("Layered Piercing Rounds", "重ね貫通弾", "Shots pass through 2 enemies", "弾が敵2体を貫通"),
     "V_SPLIT": ("Forking Rounds", "枝分かれ分裂弾", "Splits into 3 on the first hit (28% damage each)", "最初の命中で3方向に分裂 (ダメージ28%)"),
-    "V_HOMING": ("Tracking Rounds", "追跡誘導弾", "Shots curve gently toward the nearest enemy", "近くの敵へ緩やかに曲がる"),
+    "V_HOMING": ("Tracking Rounds", "追跡誘導弾", "Shots curve gently toward the enemy nearest where you aim", "狙った場所の近くの敵へ緩やかに曲がる"),
     "V_BLAST": ("Impact Burst Rounds", "着弾破裂弾", "Hits make a small burst within 1○ of where they land (30% of shot damage)", "命中した場所の周囲1○以内で小爆発 (弾ダメージの30%)"),
     "V_ORBIT": ("Orbiting Rounds", "周回弾", "Every 5th volley adds a shot that circles the player for 4.5s and hurts on contact (max 2)", "5回目の射撃ごとに1発追加され、4.5秒間プレイヤーの周囲を回り接触ダメージ (最大2個)"),
     "V_CHAIN": ("Lightning Chain Rounds", "稲妻連鎖弾", "Kills send lightning to 3 enemies within 3.5○ (80% attack)", "撃破時に3.5○以内の敵3体へ稲妻 (攻撃力80%)"),

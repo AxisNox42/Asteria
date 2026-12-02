@@ -42,6 +42,17 @@ public:
     float homingTurnRampStart = 0.0f;
     float homingDuration = 0.0f; // 0이면 기존처럼 수명 제한 없이 유도
     float homingElapsed  = 0.0f;
+    // 플레이어 총탄의 조준 유도 (추적 유도탄·끈질긴 사냥탄, ProjectileSystem.cpp): 쏜 순간의 커서 자리
+    // (homingAnchorX/Y) 에서 kHomingLockRadius 안의 가장 가까운 적을 homingLock 으로 잠그고 그 적만 쫓는다.
+    // 잠근 적이 죽거나 (관통탄이) 맞히고 지나가면 같은 자리 근처의 다음 적, 없으면 직진.
+    // homingAnchored 가 false 인 유도탄(스킬 파편·분열 탄 등)은 탄에서 가장 가까운 적을 쫓는다.
+    bool  homingAnchored = false;
+    float homingAnchorX = 0.0f, homingAnchorY = 0.0f;
+    const void* homingLock = nullptr;   // 비교만 한다 (죽은 적을 역참조하지 않음)
+    // 한 번에 여러 발(산개탄·샷건 등)이 같은 적을 쫓을 때 한 줄로 겹치지 않게: 발사 때 커서 거리에서의
+    // 옆 간격(px, 부호 = 방향). 표적 옆으로 이만큼 비켜 조준하다가 표적에 가까워질수록 0으로 줄어 모인다.
+    float homingSide = 0.0f;
+    float homingSideDist = 1.0f;   // 그 간격을 잰 거리(쏜 순간 커서까지): 남은 거리 비율의 제곱만큼 간격이 줄어든다
     // 개별 데미지 배율
     float dmgMult      = 1.0f;
     // 적 탄환과 충돌해도 유지되는 관통 잔량
@@ -207,6 +218,41 @@ inline bool SniperFliesOn(Bullet& b, float hitDamage, float dealt, bool shotKill
     const float used = std::clamp(dealt / hitDamage, 0.0f, 1.0f);
     b.powerLeft *= 1.0f - used;
     return b.powerLeft >= kSniperPowerFloor;
+}
+
+// 조준 유도탄이 잠그는 범위: 쏜 순간의 커서 자리에서 3○ (Bullet::homingAnchored).
+inline constexpr float kHomingLockRadius = 240.0f;
+
+// Locks `bullet` onto the living enemy nearest its anchor within kHomingLockRadius
+// (a piercing shot skips the ones it already hit). Writes the enemy's position;
+// false (and no lock) if none is in range. `avoid` (avoidN entries): enemies other
+// shots of the same volley already took; one of them is picked only when nothing
+// else is in range. A template so Bullet.h needs no MonsterManager include
+// (pass g_MonsterManager).
+template <class Monsters>
+inline bool LockHomingTarget(const Monsters& monsters, Bullet& bullet,
+                             float& targetX, float& targetY,
+                             const void* const* avoid = nullptr, int avoidN = 0) {
+    const bool pierces = bullet.piercing || bullet.pierceLeft > 0 || bullet.powerPierce;
+    const float r2 = kHomingLockRadius * kHomingLockRadius;
+    float best = r2, bestTaken = r2;
+    const void* pick = nullptr;
+    const void* pickTaken = nullptr;
+    float takenX = 0.0f, takenY = 0.0f;
+    auto consider = [&](const void* id, float ex, float ey) {
+        if (pierces && bullet.HasHit(id)) return;
+        const float dx = ex - bullet.homingAnchorX, dy = ey - bullet.homingAnchorY;
+        const float d = dx * dx + dy * dy;
+        bool taken = false;
+        for (int i = 0; i < avoidN; ++i) if (avoid[i] == id) { taken = true; break; }
+        if (taken) { if (d <= bestTaken) { bestTaken = d; pickTaken = id; takenX = ex; takenY = ey; } }
+        else if (d <= best) { best = d; pick = id; targetX = ex; targetY = ey; }
+    };
+    for (const auto* m : monsters.monsters) if (m->alive) consider(m, m->worldX, m->worldY);
+    for (const auto* r : monsters.rangedMobs) if (r->alive) consider(r, r->worldX, r->worldY);
+    if (!pick && pickTaken) { pick = pickTaken; targetX = takenX; targetY = takenY; }
+    bullet.homingLock = pick;
+    return pick != nullptr;
 }
 
 // Upper limit of a player shot's sizeScale. Size boosts (warhead, sniper,

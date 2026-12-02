@@ -18,6 +18,10 @@ float TurnAngleToward(float currentAngle, float targetAngle, float maxStep) {
     difference = std::max(-maxStep, std::min(maxStep, difference));
     return currentAngle + difference;
 }
+
+bool PiercesOn(const Bullet& bullet) {
+    return bullet.piercing || bullet.pierceLeft > 0 || bullet.powerPierce;
+}
 }
 
 void UpdateProjectiles(std::vector<Bullet>& bullets,
@@ -36,16 +40,44 @@ void UpdateProjectiles(std::vector<Bullet>& bullets,
         if (bullet.homing && !bullet.isEnemy && bullet.active) {
             float targetX = 0.0f, targetY = 0.0f;
             // A piercing homing shot skips the enemies it already hit, or it circles the last one.
-            const bool pierces = bullet.piercing || bullet.pierceLeft > 0 || bullet.powerPierce;
+            const bool pierces = PiercesOn(bullet);
             bool found = false;
-            float best = 1e18f;
-            auto consider = [&](const void* id, float ex, float ey) {
-                if (pierces && bullet.HasHit(id)) return;
-                const float d = (ex - bullet.x) * (ex - bullet.x) + (ey - bullet.y) * (ey - bullet.y);
-                if (d < best) { best = d; targetX = ex; targetY = ey; found = true; }
-            };
-            for (const auto* m : monsters.monsters) if (m->alive) consider(m, m->worldX, m->worldY);
-            for (const auto* r : monsters.rangedMobs) if (r->alive) consider(r, r->worldX, r->worldY);
+            if (bullet.homingAnchored) {
+                // Aimed homing: chase the enemy locked near the cursor at fire time. Once it is
+                // dead (or a piercing shot has passed it), lock the next one near the same spot;
+                // with none there the shot flies straight on.
+                if (bullet.homingLock && !(pierces && bullet.HasHit(bullet.homingLock))) {
+                    for (const auto* m : monsters.monsters)
+                        if (m == bullet.homingLock && m->alive) { targetX = m->worldX; targetY = m->worldY; found = true; break; }
+                    if (!found)
+                        for (const auto* r : monsters.rangedMobs)
+                            if (r == bullet.homingLock && r->alive) { targetX = r->worldX; targetY = r->worldY; found = true; break; }
+                }
+                if (!found && bullet.homingLock) found = LockHomingTarget(monsters, bullet, targetX, targetY);
+                // A shot of a spread volley comes in from its own side of the target and closes in
+                // near it, so the volley does not fold into one line right after the muzzle.
+                if (found && bullet.homingSide != 0.0f) {
+                    const float dx = targetX - bullet.x, dy = targetY - bullet.y;
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    if (d > 1.0f) {
+                        // (d/d0)^2: the angle off the target (side/d) shrinks in step with the distance
+                        // left, so the shot keeps its fan at first and still closes onto the target.
+                        const float k = std::min(1.0f, d / std::max(1.0f, bullet.homingSideDist));
+                        const float side = bullet.homingSide * k * k;
+                        targetX += -dy / d * side;
+                        targetY += dx / d * side;
+                    }
+                }
+            } else {
+                float best = 1e18f;
+                auto consider = [&](const void* id, float ex, float ey) {
+                    if (pierces && bullet.HasHit(id)) return;
+                    const float d = (ex - bullet.x) * (ex - bullet.x) + (ey - bullet.y) * (ey - bullet.y);
+                    if (d < best) { best = d; targetX = ex; targetY = ey; found = true; }
+                };
+                for (const auto* m : monsters.monsters) if (m->alive) consider(m, m->worldX, m->worldY);
+                for (const auto* r : monsters.rangedMobs) if (r->alive) consider(r, r->worldX, r->worldY);
+            }
             if (found) {
                 const float dx = targetX - bullet.x;
                 const float dy = targetY - bullet.y;

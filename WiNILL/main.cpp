@@ -1210,6 +1210,12 @@ float g_GameTime         = 0.0f;
 float g_ShotKickTimer = 0.0f;
 // Smoke step WALK=L|R|U|D|0: hold that move direction (0 releases). Smoke runs only.
 static char g_SmokeWalk = 0;
+// Smoke steps AIMAT=<dx>,<dy> (FIRE=1 aims at player+offset instead of the nearest enemy; AIMAT=OFF
+// back) and MOBAT=<i>,<dx>,<dy> (pin the i-th live mob at player+offset every frame). Smoke runs only.
+static bool  g_SmokeAimOn = false;
+static float g_SmokeAimDX = 0.0f, g_SmokeAimDY = 0.0f;
+struct SmokePin { int index; float dx, dy; };
+static std::vector<SmokePin> g_SmokePins;
 // ASTERIA_SMOKE step DASH: one dash next frame, as if the dash key were tapped.
 static bool g_SmokeDash = false;
 // F1 debug console > Stats > 즉사: the next frame kills the player outright.
@@ -6017,6 +6023,39 @@ int main() {
                             std::fprintf(sf, "\n");
                             std::fclose(sf);
                         }
+                    } else if (step.rfind("AIMAT=", 0) == 0) {
+                        g_SmokeAimOn = step != "AIMAT=OFF";
+                        if (g_SmokeAimOn) { char* e = nullptr; g_SmokeAimDX = std::strtof(step.c_str() + 6, &e); g_SmokeAimDY = (e && *e == ',') ? std::strtof(e + 1, nullptr) : 0.0f; }
+                    } else if (step == "PINCLEAR") {
+                        g_SmokePins.clear();
+                    } else if (step.rfind("MOBAT=", 0) == 0) {
+                        SmokePin pin{ -1, 0.0f, 0.0f };
+                        char* e = nullptr;
+                        pin.index = (int)std::strtol(step.c_str() + 6, &e, 10);
+                        if (e && *e == ',') pin.dx = std::strtof(e + 1, &e);
+                        if (e && *e == ',') { pin.dy = std::strtof(e + 1, nullptr); g_SmokePins.push_back(pin); }
+                    } else if (step.rfind("HOMINGDUMP=", 0) == 0) {
+                        // HOMINGDUMP=<label>: one line per live mob (index, place, hp) and the player
+                        // to Screenshots/homing_state.txt (scripts/test_homing_aim_smoke.ps1).
+                        std::filesystem::create_directories("Screenshots");
+                        FILE* hf = nullptr;
+#ifdef _MSC_VER
+                        if (fopen_s(&hf, "Screenshots/homing_state.txt", "a") != 0) hf = nullptr;
+#else
+                        hf = std::fopen("Screenshots/homing_state.txt", "a");
+#endif
+                        if (hf) {
+                            const char* label = step.c_str() + 11;
+                            std::fprintf(hf, "%s player x=%.1f y=%.1f\n", label,
+                                playerWin.x + playerWin.width * 0.5f, playerWin.y + playerWin.height * 0.5f);
+                            int idx = 0;
+                            for (const Monster* mob : g_MonsterManager.monsters) {
+                                if (!mob->alive) continue;
+                                std::fprintf(hf, "%s mob i=%d kind=%d x=%.1f y=%.1f hp=%.1f\n", label, idx++,
+                                    (int)mob->kind, mob->worldX, mob->worldY, mob->hp);
+                            }
+                            std::fclose(hf);
+                        }
                     } else if (step.rfind("FIRE=", 0) == 0) {
                         g_SmokeFire = step.size() > 5 && step[5] == '1';
                     } else if (step.rfind("GIVE=", 0) == 0) {
@@ -6601,6 +6640,16 @@ int main() {
                 });
             if (g_SmokeGod && g_GameManager.currentState == GameState::RUNNING)
                 g_GameManager.playerHP = g_Stats.maxHP;
+            if (!g_SmokePins.empty()) {   // MOBAT: hold the pinned mobs in place
+                const float pcx = playerWin.x + playerWin.width * 0.5f, pcy = playerWin.y + playerWin.height * 0.5f;
+                for (const SmokePin& pin : g_SmokePins) {
+                    int idx = 0;
+                    for (Monster* mob : g_MonsterManager.monsters) {
+                        if (!mob->alive) continue;
+                        if (idx++ == pin.index) { mob->worldX = pcx + pin.dx; mob->worldY = pcy + pin.dy; break; }
+                    }
+                }
+            }
             if (g_SmokeFire) {
                 // FIRE=1: hold fire, and take the first card of every pick.
                 lmb = !g_SmokeNoGun;
@@ -7658,6 +7707,7 @@ CollisionSystem::Update(pCX, pCY,
                 : ResolveFireInput(lmb, g_LmbPrev, g_PlayerRuntime.postPickGrace <= 0.0f);
             auto aimTarget = [&](float& tx, float& ty) -> bool {
                 if (fireInput && !g_SmokeFire) { tx = wmx; ty = wmy; return true; }
+                if (fireInput && g_SmokeAimOn) { tx = pCX + g_SmokeAimDX; ty = pCY + g_SmokeAimDY; return true; }
                 return g_MonsterManager.FindNearestEnemy(pCX, pCY, tx, ty);
             };
 
