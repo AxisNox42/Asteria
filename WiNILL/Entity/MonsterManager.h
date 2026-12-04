@@ -708,7 +708,7 @@ private:
         for (; n > 0.0f; n -= 1.0f) {
             if ((float)(rand() % 1001) / 1000.0f >= n) continue;
             const float a = w.aim + ((float)(rand() % 2001) / 1000.0f - 1.0f) * w.halfArc;
-            if (w.ring && !regulus_wave::Covers(w, cosf(a), sinf(a))) continue;
+            if (!regulus_wave::Covers(w, cosf(a), sinf(a))) continue;   // ring lanes, crown gaps
             const float out = 60.0f + (float)(rand() % 120);
             Spark sp;
             sp.x = w.x + cosf(a) * r; sp.y = w.y + sinf(a) * r;

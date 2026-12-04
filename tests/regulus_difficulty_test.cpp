@@ -126,16 +126,23 @@ static void CheckStrikes() {
 static void CheckWaveGeometry() {
     namespace rw = regulus_wave;
     const rw::Wave f = rw::Fan(0.0f, 0.0f, 500.0f, 0.0f, 2, nullptr);
-    assert(f.bands == 1 && std::fabs(f.halfArc - 0.7853982f) < 1e-4f);
-    assert(rw::Covers(f, 1.0f, 0.9f) && !rw::Covers(f, 1.0f, 1.1f));          // 42 deg in, 48 deg out
+    // The crown (2026-12-04): wedges 14 deg wide on 28 deg centres, gaps open.
+    const float deg = 0.01745329f;
+    auto at = [&](const rw::Wave& w, float d) { return rw::Covers(w, cosf(d * deg), sinf(d * deg)); };
+    assert(f.bands == 1 && f.wedges == rw::kWedgesPhase2);
+    assert(at(f, 0.0f) && at(f, 6.0f) && !at(f, 8.0f) && !at(f, 14.0f) && !at(f, 20.0f));   // centre wedge, gap
+    assert(at(f, 22.0f) && at(f, 34.0f) && !at(f, 36.0f) && !at(f, -36.0f) && !at(f, 60.0f)); // side wedges, outside
+    float a0[rw::kSpanMax], a1[rw::kSpanMax];
+    assert(rw::Spans(f, a0, a1) == 3 && std::fabs(a1[2] - f.halfArc) < 1e-4f);
     assert(rw::BandRadius(f, 0, 0.0f) == rw::kInner && std::fabs(rw::BandRadius(f, 0, rw::kTravel) - rw::kRadius) < 0.1f);
     assert(rw::Crossed(f, 0, 0.0f, 0.4f, 400.0f, 0.0f));                       // (80 + 820 * 0.4/0.7 = 549)
     assert(!rw::Crossed(f, 0, 0.0f, 0.1f, 400.0f, 0.0f));                      // not there yet
     assert(rw::Crossed(f, 0, 0.0f, 1.0f / 15.0f, 140.0f, 0.0f) || rw::Crossed(f, 0, 1.0f / 15.0f, 0.2f, 140.0f, 0.0f));
     assert(!rw::Crossed(f, 0, 0.0f, rw::kTravel, 50.0f, 0.0f));                // inside kInner: safe
-    assert(!rw::Crossed(f, 0, 0.0f, rw::kTravel, 0.0f, 400.0f));               // beside the fan: safe
+    assert(!rw::Crossed(f, 0, 0.0f, rw::kTravel, 0.0f, 400.0f));               // beside the crown: safe
+    assert(!rw::Crossed(f, 0, 0.0f, rw::kTravel, 400.0f * cosf(14.0f * deg), 400.0f * sinf(14.0f * deg)));   // in a gap: safe
     const rw::Wave f3 = rw::Fan(0.0f, 0.0f, 500.0f, 0.0f, 3, nullptr);
-    assert(f3.bands == 2 && rw::Covers(f3, 1.0f, 1.6f) && !rw::Covers(f3, 1.0f, 1.8f));   // 58 deg in, 61 out
+    assert(f3.bands == 2 && f3.wedges == rw::kWedgesPhase3 && at(f3, 56.0f) && !at(f3, 64.0f) && !at(f3, 42.0f));
     assert(rw::BandRadius(f3, 1, rw::kSecondBand * 0.5f) < 0.0f);
     const rw::Wave r = rw::Ring(0.0f, 0.0f, 0.0f, nullptr);
     assert(!rw::Covers(r, 1.0f, 0.0f) && rw::Covers(r, 0.0f, 1.0f) && !rw::Covers(r, -0.5f, -0.866f));
@@ -173,7 +180,7 @@ static void CheckWaveFight() {
     {   // phase 2: one hit; the ally in the fan gets a shield, the one behind does not
         MonsterManager mm;
         WaveRegulus(mm, 2);
-        Monster* in = Add(mm, MobKind::ROTOR, 300.0f, 100.0f);
+        Monster* in = Add(mm, MobKind::ROTOR, 300.0f, 0.0f);
         Monster* behind = Add(mm, MobKind::ROTOR, -300.0f, 0.0f);
         const float inHp = in->hp;
         float hp = 100.0f;

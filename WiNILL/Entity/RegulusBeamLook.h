@@ -1,8 +1,9 @@
 #pragma once
 // ─────────────────────────────────────────────────────────────
-// How a fired Regulus laser looks (all Regulus lasers, 2026-11-23): a white
-// core with rainbow fringes flashes for kFlash, then it is wiped from its tail
-// (start) toward its head over kErase.
+// Regulus laser look. The fired buff / strike lasers went back to the instant
+// buff-coloured flash on 2026-12-04 (EntityDraw.cpp); the white core with
+// rainbow fringes (kFlash, kErase, kFringeHue) is still the nightmare royal
+// wave's band.
 // Kept free of game headers so tests can include it on its own.
 // ─────────────────────────────────────────────────────────────
 #include <algorithm>
@@ -43,8 +44,8 @@ inline void ShiftHue(float& r, float& g, float& b, float hue) {
 
 // ── Warning before a laser (2026-12-04, Docs/Plans/2026-12-04_레굴루스_피해범위_표시.md) ──
 // The warning is drawn as a corridor as wide as the hit (two edge lines at
-// the hit half-width, a thin white centre line) in the fired laser's own
-// white + rainbow look, readable from its first frame. `u` runs 0 -> 1 over
+// the hit half-width, a pale centre line) in the fired laser's buff colour,
+// readable from its first frame. `u` runs 0 -> 1 over
 // the warning.
 inline constexpr float kWarnAlphaStart = 0.45f;
 inline constexpr float kWarnAlphaEnd = 0.90f;

@@ -1641,73 +1641,92 @@ void DrawRegulusBuffMarks(const Monster* m, float visualTime) {
     }
 }
 
-// A royal-wave arc at radius r: the part of the circle the wave covers
-// (a ring skips its open lanes). Solid line segments only.
-static void DrawWaveArc(const regulus_wave::Wave& w, float r, float width,
-                        float cr, float cg, float cb, float alpha) {
+// Royal-wave drawing helpers over one covered span [a0, a1] (RegulusWave.h
+// Spans: a crown wedge, or a ring arc between lanes).
+static void WaveArc(const regulus_wave::Wave& w, float r, float a0, float a1, float width,
+                    float cr, float cg, float cb, float alpha) {
     if (r <= 0.0f || alpha <= 0.0f) return;
-    const float a0 = w.aim - w.halfArc, span = w.halfArc * 2.0f;
-    const int seg = std::max(8, (int)(span * r / 10.0f));
-    const float step = span / (float)seg;
+    const int seg = std::max(4, (int)((a1 - a0) * r / 10.0f));
+    const float step = (a1 - a0) / (float)seg;
     for (int i = 0; i < seg; ++i) {
-        const float u0 = a0 + step * (float)i, u1 = u0 + step, mid = u0 + step * 0.5f;
-        if (w.ring && !regulus_wave::Covers(w, cosf(mid), sinf(mid))) continue;
+        const float u0 = a0 + step * (float)i, u1 = u0 + step;
         drawLineQuad(w.x + cosf(u0) * r, w.y + sinf(u0) * r, w.x + cosf(u1) * r, w.y + sinf(u1) * r,
                      width, cr, cg, cb, alpha);
     }
 }
 
-static void DrawWaveSpoke(const regulus_wave::Wave& w, float a, float width,
-                          float cr, float cg, float cb, float alpha) {
+static void WaveSpoke(const regulus_wave::Wave& w, float a, float width,
+                      float cr, float cg, float cb, float alpha) {
     namespace rw = regulus_wave;
     drawLineQuad(w.x + cosf(a) * rw::kInner, w.y + sinf(a) * rw::kInner,
                  w.x + cosf(a) * rw::kRadius, w.y + sinf(a) * rw::kRadius, width, cr, cg, cb, alpha);
 }
 
-// Nightmare royal wave: while warned, the fan (or the ring with its open
-// lanes) outlined and brightening; then each band runs out as a white arc
-// with rainbow fringes, like the lasers, fading at the rim.
+// A faint filled ring piece r0..r1 over [a0, a1]: danger zones only (the
+// one place a fill is allowed, 2026-12-04).
+static void WaveFill(const regulus_wave::Wave& w, float r0, float r1, float a0, float a1,
+                     float cr, float cg, float cb, float alpha) {
+    r0 = std::max(r0, regulus_wave::kInner);
+    if (r1 <= r0 || alpha <= 0.0f) return;
+    const int seg = std::max(4, (int)((a1 - a0) * r1 / 14.0f));
+    const float step = (a1 - a0) / (float)seg;
+    for (int i = 0; i < seg; ++i) {
+        const float u0 = a0 + step * (float)i, u1 = u0 + step;
+        const float c0 = cosf(u0), s0 = sinf(u0), c1 = cosf(u1), s1 = sinf(u1);
+        const float ax = w.x + c0 * r0, ay = w.y + s0 * r0, bx = w.x + c0 * r1, by = w.y + s0 * r1;
+        const float cx = w.x + c1 * r1, cy = w.y + s1 * r1, dx = w.x + c1 * r0, dy = w.y + s1 * r0;
+        BatchTri(ax, ay, bx, by, cx, cy, cr, cg, cb, alpha);
+        BatchTri(ax, ay, cx, cy, dx, dy, cr, cg, cb, alpha);
+    }
+}
+
+// Nightmare royal wave, "crown" look (2026-12-04, C2): while warned, every
+// wedge (or ring arc) is filled faintly and outlined bright in ice blue, the
+// safe inner edge in white, a thin arc sweeping outward every 0.4 s; the
+// gaps stay empty. Then each band runs out as a filled shock front (hit
+// depth) with a white leading edge and a fading two-step tail.
 static void DrawRegulusWaves(const MonsterManager& manager) {
     namespace rw = regulus_wave;
-    const glm::vec3 c = REGULUS_SHIELD_COLOR;
+    const glm::vec3 c = glm::mix(REGULUS_SHIELD_COLOR, glm::vec3(1.0f), 0.35f);   // bright ice
+    constexpr float kSweep = 0.4f;
+    float s0[rw::kSpanMax], s1[rw::kSpanMax];
     for (const auto& w : manager.regulusWaves) {
-        const float u = w.age < 0.0f ? 1.0f - std::clamp(w.warn / std::max(0.01f, w.warnTotal), 0.0f, 1.0f) : 1.0f;
-        const float outline = w.age < 0.0f ? 1.0f : std::max(0.0f, 1.0f - w.age / rw::Life(w));
-        // The area: outer rim, the safe inner edge, and the sides / lanes.
-        DrawWaveArc(w, rw::kRadius, 1.6f, c.r, c.g, c.b, (0.40f + 0.50f * u) * outline);
-        DrawWaveArc(w, rw::kInner, 1.4f, c.r, c.g, c.b, (0.45f + 0.45f * u) * outline);
-        if (w.ring) {   // the open lanes (the way out) a little brighter than the rest
-            for (int k = 0; k < rw::kRingGaps; ++k)
-                for (int side = -1; side <= 1; side += 2)
-                    DrawWaveSpoke(w, rw::GapAngle(w, k) + rw::kRingGapArc * 0.5f * (float)side, 2.0f,
-                                  c.r, c.g, c.b, (0.55f + 0.40f * u) * outline);
-        } else {
-            for (int side = -1; side <= 1; side += 2)
-                DrawWaveSpoke(w, w.aim + w.halfArc * (float)side, 1.6f, c.r, c.g, c.b,
-                              (0.40f + 0.50f * u) * outline);
-        }
-        if (w.age < 0.0f) {
-            // Nested arcs inside the area (no fill): fainter toward the rim.
-            for (int k = 1; k <= 3; ++k) {
-                const float f = (float)k / 4.0f;
-                DrawWaveArc(w, rw::kInner + (rw::kRadius - rw::kInner) * f, 1.0f, c.r, c.g, c.b,
-                            (0.14f + 0.26f * u) * (1.15f - 0.35f * f));
+        const int n = rw::Spans(w, s0, s1);
+        const bool warned = w.age < 0.0f;
+        const float u = warned ? 1.0f - std::clamp(w.warn / std::max(0.01f, w.warnTotal), 0.0f, 1.0f) : 1.0f;
+        const float outline = warned ? 1.0f : std::max(0.0f, 1.0f - w.age / rw::Life(w));
+        const float edge = (0.60f + 0.40f * u) * outline;
+        const float fill = warned ? (w.warn < 0.1f ? 0.22f : 0.06f + 0.10f * u) : 0.08f * outline;
+        const float elapsed = w.warnTotal - w.warn;
+        const float sweep = std::fmod(std::max(0.0f, elapsed), kSweep) / kSweep;
+        for (int k = 0; k < n; ++k) {
+            const float a0 = s0[k], a1 = s1[k];
+            WaveFill(w, rw::kInner, rw::kRadius, a0, a1, c.r, c.g, c.b, fill);
+            for (int pass = 0; pass < 2; ++pass) {   // glow, then the bright line
+                const float width = pass == 0 ? 8.0f : 3.0f;
+                const float a = pass == 0 ? 0.15f * outline : edge;
+                WaveArc(w, rw::kRadius, a0, a1, width, c.r, c.g, c.b, a);
+                WaveSpoke(w, a0, width, c.r, c.g, c.b, a);
+                WaveSpoke(w, a1, width, c.r, c.g, c.b, a);
             }
-            // Where the band will leave from: a thin arc closing in on the inner edge.
-            DrawWaveArc(w, rw::kInner + 40.0f * (1.0f - u), 1.0f, c.r, c.g, c.b, 0.2f + 0.6f * u);
-            continue;
+            WaveArc(w, rw::kInner, a0, a1, 2.0f, 1.0f, 1.0f, 1.0f, (0.55f + 0.40f * u) * outline);
+            if (warned)
+                WaveArc(w, rw::kInner + (rw::kRadius - rw::kInner) * sweep, a0, a1, 2.0f,
+                        1.0f, 1.0f, 1.0f, (0.35f + 0.45f * u) * (1.0f - 0.6f * sweep));
         }
+        if (warned) continue;
         for (int b = 0; b < w.bands; ++b) {
             const float r = rw::BandRadius(w, b, w.age);
             if (r <= 0.0f) continue;
             const float rim = std::clamp((rw::kRadius - r) / (rw::kRadius * 0.15f), 0.25f, 1.0f);
-            for (int side = -1; side <= 1; side += 2) {   // rainbow fringes at the hit depth
-                glm::vec3 f = c;
-                regulus_look::ShiftHue(f.r, f.g, f.b, regulus_look::kFringeHue * (float)side);
-                f = glm::mix(f, glm::vec3(1.0f), 0.25f);
-                DrawWaveArc(w, r + rw::kHalfWidth * (float)side, 1.4f, f.r, f.g, f.b, 0.75f * rim);
+            const float hw = rw::kHalfWidth;
+            for (int k = 0; k < n; ++k) {
+                const float a0 = s0[k], a1 = s1[k];
+                WaveFill(w, r - hw, r + hw, a0, a1, c.r, c.g, c.b, 0.45f * rim);            // the hit depth
+                WaveFill(w, r - hw - 30.0f, r - hw, a0, a1, c.r, c.g, c.b, 0.18f * rim);    // tail
+                WaveFill(w, r - hw - 70.0f, r - hw - 30.0f, a0, a1, c.r, c.g, c.b, 0.07f * rim);
+                WaveArc(w, r + hw, a0, a1, 2.5f, 1.0f, 1.0f, 1.0f, 0.95f * rim);           // leading edge
             }
-            DrawWaveArc(w, r, 2.3f, 1.0f, 1.0f, 1.0f, 0.95f * rim);
         }
     }
 }
@@ -1731,19 +1750,19 @@ void DrawRegulusBeams(const MonsterManager& manager, float visualTime) {
         if (p.harmless) {
             drawLineQuad(p.x0, p.y0, p.x1, p.y1, 1.2f + 0.4f * u, bc.r, bc.g, bc.b, alpha);
         } else {
+            // Same colours as the fired laser: buff-coloured edges at the hit
+            // width, the laser's pale core down the middle.
             const float e = rp::WarnEdge(u, Monster::REGULUS_LASER_HIT_RADIUS);
-            for (int side = -1; side <= 1; side += 2) {   // rainbow edges at the hit width
-                glm::vec3 f = bc;
-                rp::ShiftHue(f.r, f.g, f.b, rp::kFringeHue * (float)side);
-                f = glm::mix(f, glm::vec3(1.0f), 0.25f);
+            const glm::vec3 hi = glm::mix(bc, glm::vec3(1.0f), 0.8f);
+            for (int side = -1; side <= 1; side += 2) {
                 const float o = e * (float)side;
                 drawLineQuad(p.x0 + nx * o, p.y0 + ny * o, p.x1 + nx * o, p.y1 + ny * o,
-                             1.5f, f.r, f.g, f.b, alpha * 0.85f);
+                             1.5f, bc.r, bc.g, bc.b, alpha * 0.9f);
             }
-            drawLineQuad(p.x0, p.y0, p.x1, p.y1, 1.0f + 0.7f * u, 1.0f, 1.0f, 1.0f, alpha * 0.8f);
+            drawLineQuad(p.x0, p.y0, p.x1, p.y1, 1.0f + 0.7f * u, hi.r, hi.g, hi.b, alpha * 0.8f);
             if (!buffLine)   // the strike's far end
                 drawLineQuad(p.x1 + nx * e, p.y1 + ny * e, p.x1 - nx * e, p.y1 - ny * e,
-                             1.5f, 1.0f, 1.0f, 1.0f, alpha * 0.85f);
+                             1.5f, bc.r, bc.g, bc.b, alpha * 0.9f);
         }
         if (buffLine) {
             // A chevron in the buff's colour just short of the target: "this one buffs".
@@ -1764,30 +1783,21 @@ void DrawRegulusBeams(const MonsterManager& manager, float visualTime) {
         DrawLineRing(m->worldX, m->worldY, base * (2.3f + 0.15f * pulse), 1.4f, c.r, c.g, c.b, 0.75f * fade);
         DrawLineRing(m->worldX, m->worldY, base * (2.8f - 0.15f * pulse), 0.9f, c.r, c.g, c.b, 0.40f * fade);
     }
-    // A fired laser: a white core with rainbow fringes flashes, then is wiped
-    // from its tail toward its head (RegulusBeamLook.h timing).
+    // A fired laser (the instant look, back on 2026-12-04): the whole line in
+    // the buff's colour flashes at once and fades over REGULUS_BEAM_TIME, a
+    // soft glow round a bright core, and a burst at the target.
     for (const auto& beam : manager.regulusBeams) {
-        namespace rp = regulus_look;
+        const float t = std::clamp(beam.age / Monster::REGULUS_BEAM_TIME, 0.0f, 1.0f);
+        if (t >= 1.0f) continue;
+        const float fade = (1.0f - t) * (1.0f - t);
         const glm::vec3 bc = Monster::RegulusBuffColor(beam.buff);
-        const float t = beam.age;
-        const float tail = t <= rp::kFlash ? 0.0f : std::min(1.0f, (t - rp::kFlash) / rp::kErase);
-        if (tail >= 1.0f) continue;
-        const float flash = t < rp::kFlash ? 1.0f : std::max(0.0f, 1.0f - (t - rp::kFlash) / 0.3f);
-        const float dx = beam.x1 - beam.x0, dy = beam.y1 - beam.y0;
-        const float len = std::sqrt(dx * dx + dy * dy);
-        if (len < 1.0f) continue;
-        const float nx = -dy / len, ny = dx / len;
-        const float sx = beam.x0 + dx * tail, sy = beam.y0 + dy * tail;   // the wiped edge
-        for (int side = -1; side <= 1; side += 2) {   // rainbow fringes
-            glm::vec3 f = bc;
-            rp::ShiftHue(f.r, f.g, f.b, rp::kFringeHue * (float)side);
-            f = glm::mix(f, glm::vec3(1.0f), 0.25f);
-            const float o = 1.6f * (float)side;
-            drawLineQuad(sx + nx * o, sy + ny * o, beam.x1 + nx * o, beam.y1 + ny * o,
-                         1.0f, f.r, f.g, f.b, 0.75f);
-        }
-        drawLineQuad(sx, sy, beam.x1, beam.y1, 2.3f * (0.5f + 0.5f * flash), 1.0f, 1.0f, 1.0f, 0.95f);
-        drawCircle(sx, sy, 1.8f, bc.r, bc.g, bc.b, 0.9f);   // the vanishing edge
+        const glm::vec3 hi = glm::mix(bc, glm::vec3(1.0f), 0.8f);
+        drawLineQuad(beam.x0, beam.y0, beam.x1, beam.y1, 7.0f * (1.0f - 0.5f * t),
+                     bc.r, bc.g, bc.b, 0.22f * fade);
+        drawLineQuad(beam.x0, beam.y0, beam.x1, beam.y1, 1.8f,
+                     hi.r, hi.g, hi.b, 0.95f * fade);
+        drawCircle(beam.x1, beam.y1, 10.0f * (1.0f + t), bc.r, bc.g, bc.b,
+                   0.30f * fade);
     }
 }
 
