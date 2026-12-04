@@ -32,7 +32,7 @@ inline int RegulusVolley(int d) { return d <= kEasy ? 2 : 3; }
 inline bool RegulusStealth(int d) { return d > kEasy; }
 inline float RegulusInterval(int d) { return d <= kEasy ? 4.0f : 3.0f; }
 // Phase 2 on: the warning line before each laser, and whether it hurts.
-inline float RegulusWarn(int d) { return d <= kEasy ? 0.8f : 0.6f; }
+inline float RegulusWarn(int d) { return d <= kEasy ? 0.8f : 0.75f; }   // 0.6 until 2026-12-04
 inline bool RegulusLineHurts(int d) { return d > kEasy; }
 // Strike lasers at the player per volley: none on EASY, one from phase 2,
 // HARD adds the lead shot in phase 3.

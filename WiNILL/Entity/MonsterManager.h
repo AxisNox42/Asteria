@@ -571,7 +571,7 @@ private:
         const glm::vec2 from(source.worldX, source.worldY);
         if (!space::Reaches(space::SpaceAt(from.x, from.y), playerCX, playerCY)) return;
         const float warn = elite_diff::RegulusWarn(diff);
-        auto queue = [&](glm::vec2 aim) {
+        auto queue = [&](glm::vec2 aim, float lineWarn) {
             glm::vec2 d = aim - from;
             const float len = glm::length(d);
             if (len < 1.0f || len > Monster::REGULUS_STRIKE_RANGE) return;
@@ -580,15 +580,17 @@ private:
             RegulusPending p;
             p.buff = Monster::REGULUS_BUFF_STEALTH;     // the violet line
             p.x0 = from.x; p.y0 = from.y; p.x1 = from.x + d.x * reach; p.y1 = from.y + d.y * reach;
-            p.left = p.warn = warn;
+            p.left = p.warn = lineWarn;
             p.harmless = !elite_diff::RegulusLineHurts(diff);
             regulusPending.push_back(p);
         };
         const glm::vec2 player(playerCX, playerCY);
-        queue(player);
+        queue(player, warn);
         if (strikes >= 2) {
-            const glm::vec2 lead = regulusPlayerVel * warn;
-            if (glm::length(lead) > 40.0f) queue(player + lead);   // standing still: one line is enough
+            // The lead shot fires a beat after the first, so both can be read.
+            const float leadWarn = warn + Monster::REGULUS_LEAD_EXTRA_WARN;
+            const glm::vec2 lead = regulusPlayerVel * leadWarn;
+            if (glm::length(lead) > 40.0f) queue(player + lead, leadWarn);   // standing still: one line is enough
         }
     }
 

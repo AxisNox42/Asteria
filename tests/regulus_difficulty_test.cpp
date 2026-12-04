@@ -104,6 +104,21 @@ static void CheckStrikes() {
     assert(StrikeCount(Difficulty::NORMAL, 3) == 1);
     assert(StrikeCount(Difficulty::HARD, 2) == 1);
     assert(StrikeCount(Difficulty::HARD, 3) == 2);
+    {   // 2026-12-04: the lead shot is warned a beat longer; both stop 250 px past the aim
+        DiffScope d(Difficulty::HARD);
+        MonsterManager mm;
+        AddRegulus(mm, 0.0f, 0.0f, 3);
+        mm.regulusPlayerVel = glm::vec2(300.0f, 0.0f);
+        Queue(mm, 600.0f, 0.0f);
+        assert(mm.regulusPending.size() == 2);
+        const auto& a = mm.regulusPending[0];
+        const auto& b = mm.regulusPending[1];
+        assert(a.warn == Monster::REGULUS_WARN_TIME);
+        assert(b.warn == Monster::REGULUS_WARN_TIME + Monster::REGULUS_LEAD_EXTRA_WARN);
+        assert(std::fabs(a.x1 - (600.0f + Monster::REGULUS_STRIKE_OVERSHOOT)) < 0.5f);
+        const float leadX = 600.0f + 300.0f * b.warn;
+        assert(std::fabs(b.x1 - (leadX + Monster::REGULUS_STRIKE_OVERSHOOT)) < 0.5f);
+    }
     std::printf("strikes ok\n");
 }
 

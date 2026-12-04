@@ -272,7 +272,8 @@ static void CheckRegulusPhases() {
     for (float t = 0.0f; t < 0.3f; t += DT) mm.UpdateAll(500.0f, 300.0f, DT, hp, bullets);
     assert(!mm.regulusPending.empty() && !ally->RegulusBuffed() && ally->regulusReserved);
     assert(hp == 1000.0f);
-    for (float t = 0.0f; t < 0.4f; t += DT) mm.UpdateAll(500.0f, 300.0f, DT, hp, bullets);
+    for (float t = 0.0f; t < Monster::REGULUS_WARN_TIME - 0.2f; t += DT)   // rest of the warning
+        mm.UpdateAll(500.0f, 300.0f, DT, hp, bullets);
     assert(mm.regulusPending.empty() && ally->RegulusBuffed());
     // The buff laser and the strike laser both run through a player standing
     // between the Regulus and its ally.

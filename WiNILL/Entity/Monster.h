@@ -210,7 +210,7 @@ public:
     // fires, and the fired laser hurts a player standing on that line.
     // Phase 3: killing a buffed mob exposes the Regulus: its shield drops for
     // REGULUS_EXPOSE_TIME and it takes x REGULUS_EXPOSE_DAMAGE.
-    static constexpr float REGULUS_WARN_TIME = 0.6f;
+    static constexpr float REGULUS_WARN_TIME = 0.75f;   // 0.6 until 2026-12-04
     static constexpr float REGULUS_LASER_DAMAGE = 12.0f;
     static constexpr float REGULUS_LASER_HIT_RADIUS = 22.0f;
     static constexpr float REGULUS_EXPOSE_TIME = 2.0f;
@@ -218,7 +218,8 @@ public:
     // Phase 2 on, every volley also sends a strike laser at the player (same
     // line warning, no buff); phase 3 sends a second one at where the player
     // will be when it fires (current velocity x REGULUS_WARN_TIME).
-    static constexpr float REGULUS_STRIKE_OVERSHOOT = 400.0f;   // runs on past the player
+    static constexpr float REGULUS_STRIKE_OVERSHOOT = 250.0f;   // runs on past the player (400 until 2026-12-04)
+    static constexpr float REGULUS_LEAD_EXTRA_WARN = 0.15f;     // phase 3 lead shot: warned this much longer
     static constexpr float REGULUS_STRIKE_RANGE = 1100.0f;      // farther than this: no strike
     // The self shield comes back at this share of its max, not full
     // (2026-11-17: a low-damage player had to break a full 90%-of-HP shield

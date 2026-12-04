@@ -41,4 +41,25 @@ inline void ShiftHue(float& r, float& g, float& b, float hue) {
     }
 }
 
+// ── Warning before a laser (2026-12-04, Docs/Plans/2026-12-04_레굴루스_피해범위_표시.md) ──
+// The warning is drawn as a corridor as wide as the hit (two edge lines at
+// the hit half-width, a thin white centre line) in the fired laser's own
+// white + rainbow look, readable from its first frame. `u` runs 0 -> 1 over
+// the warning.
+inline constexpr float kWarnAlphaStart = 0.45f;
+inline constexpr float kWarnAlphaEnd = 0.90f;
+inline constexpr float kWarnSqueeze = 0.15f;   // last share of the warning: the edges close on the centre
+
+inline float WarnAlpha(float u) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    return kWarnAlphaStart + (kWarnAlphaEnd - kWarnAlphaStart) * u;
+}
+
+// Distance of the corridor edges from the centre line.
+inline float WarnEdge(float u, float hitHalfWidth) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    const float s = std::clamp((u - (1.0f - kWarnSqueeze)) / kWarnSqueeze, 0.0f, 1.0f);
+    return hitHalfWidth * (1.0f - 0.85f * s);
+}
+
 }  // namespace regulus_look

@@ -1674,19 +1674,25 @@ static void DrawRegulusWaves(const MonsterManager& manager) {
         const float u = w.age < 0.0f ? 1.0f - std::clamp(w.warn / std::max(0.01f, w.warnTotal), 0.0f, 1.0f) : 1.0f;
         const float outline = w.age < 0.0f ? 1.0f : std::max(0.0f, 1.0f - w.age / rw::Life(w));
         // The area: outer rim, the safe inner edge, and the sides / lanes.
-        DrawWaveArc(w, rw::kRadius, 1.0f, c.r, c.g, c.b, (0.15f + 0.35f * u) * outline);
-        DrawWaveArc(w, rw::kInner, 1.0f, c.r, c.g, c.b, (0.25f + 0.45f * u) * outline);
-        if (w.ring) {
+        DrawWaveArc(w, rw::kRadius, 1.6f, c.r, c.g, c.b, (0.40f + 0.50f * u) * outline);
+        DrawWaveArc(w, rw::kInner, 1.4f, c.r, c.g, c.b, (0.45f + 0.45f * u) * outline);
+        if (w.ring) {   // the open lanes (the way out) a little brighter than the rest
             for (int k = 0; k < rw::kRingGaps; ++k)
                 for (int side = -1; side <= 1; side += 2)
-                    DrawWaveSpoke(w, rw::GapAngle(w, k) + rw::kRingGapArc * 0.5f * (float)side, 1.2f,
-                                  c.r, c.g, c.b, (0.30f + 0.50f * u) * outline);
+                    DrawWaveSpoke(w, rw::GapAngle(w, k) + rw::kRingGapArc * 0.5f * (float)side, 2.0f,
+                                  c.r, c.g, c.b, (0.55f + 0.40f * u) * outline);
         } else {
             for (int side = -1; side <= 1; side += 2)
-                DrawWaveSpoke(w, w.aim + w.halfArc * (float)side, 1.0f, c.r, c.g, c.b,
-                              (0.20f + 0.40f * u) * outline);
+                DrawWaveSpoke(w, w.aim + w.halfArc * (float)side, 1.6f, c.r, c.g, c.b,
+                              (0.40f + 0.50f * u) * outline);
         }
         if (w.age < 0.0f) {
+            // Nested arcs inside the area (no fill): fainter toward the rim.
+            for (int k = 1; k <= 3; ++k) {
+                const float f = (float)k / 4.0f;
+                DrawWaveArc(w, rw::kInner + (rw::kRadius - rw::kInner) * f, 1.0f, c.r, c.g, c.b,
+                            (0.14f + 0.26f * u) * (1.15f - 0.35f * f));
+            }
             // Where the band will leave from: a thin arc closing in on the inner edge.
             DrawWaveArc(w, rw::kInner + 40.0f * (1.0f - u), 1.0f, c.r, c.g, c.b, 0.2f + 0.6f * u);
             continue;
@@ -1695,27 +1701,58 @@ static void DrawRegulusWaves(const MonsterManager& manager) {
             const float r = rw::BandRadius(w, b, w.age);
             if (r <= 0.0f) continue;
             const float rim = std::clamp((rw::kRadius - r) / (rw::kRadius * 0.15f), 0.25f, 1.0f);
-            for (int side = -1; side <= 1; side += 2) {   // rainbow fringes
+            for (int side = -1; side <= 1; side += 2) {   // rainbow fringes at the hit depth
                 glm::vec3 f = c;
                 regulus_look::ShiftHue(f.r, f.g, f.b, regulus_look::kFringeHue * (float)side);
                 f = glm::mix(f, glm::vec3(1.0f), 0.25f);
-                DrawWaveArc(w, r + 1.6f * (float)side, 1.0f, f.r, f.g, f.b, 0.75f * rim);
+                DrawWaveArc(w, r + rw::kHalfWidth * (float)side, 1.4f, f.r, f.g, f.b, 0.75f * rim);
             }
             DrawWaveArc(w, r, 2.3f, 1.0f, 1.0f, 1.0f, 0.95f * rim);
-            DrawWaveArc(w, r - 14.0f, 1.0f, c.r, c.g, c.b, 0.35f * rim);   // the trailing edge
         }
     }
 }
 
 void DrawRegulusBeams(const MonsterManager& manager, float visualTime) {
     DrawRegulusWaves(manager);
-    // Phase 2: the line a laser will take, thin and brightening, then the
-    // laser itself (the beams below). Solid lines only.
+    // Phase 2: the path a laser will take, then the laser itself (the beams
+    // below). A harmful line is a corridor as wide as the hit, in the laser's
+    // white + rainbow look; a harmless one (EASY) stays a single line.
+    // Solid lines only.
     for (const auto& p : manager.regulusPending) {
+        namespace rp = regulus_look;
         const float u = 1.0f - std::clamp(p.left / std::max(0.01f, p.warn), 0.0f, 1.0f);
         const glm::vec3 bc = Monster::RegulusBuffColor(p.buff);
-        // A hairline brightening toward the shot.
-        drawLineQuad(p.x0, p.y0, p.x1, p.y1, 0.8f + 0.3f * u, bc.r, bc.g, bc.b, 0.18f + 0.45f * u);
+        const float alpha = rp::WarnAlpha(u);
+        const float dx = p.x1 - p.x0, dy = p.y1 - p.y0;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 1.0f) continue;
+        const float tx = dx / len, ty = dy / len, nx = -ty, ny = tx;
+        const bool buffLine = p.mob || p.ranged;
+        if (p.harmless) {
+            drawLineQuad(p.x0, p.y0, p.x1, p.y1, 1.2f + 0.4f * u, bc.r, bc.g, bc.b, alpha);
+        } else {
+            const float e = rp::WarnEdge(u, Monster::REGULUS_LASER_HIT_RADIUS);
+            for (int side = -1; side <= 1; side += 2) {   // rainbow edges at the hit width
+                glm::vec3 f = bc;
+                rp::ShiftHue(f.r, f.g, f.b, rp::kFringeHue * (float)side);
+                f = glm::mix(f, glm::vec3(1.0f), 0.25f);
+                const float o = e * (float)side;
+                drawLineQuad(p.x0 + nx * o, p.y0 + ny * o, p.x1 + nx * o, p.y1 + ny * o,
+                             1.5f, f.r, f.g, f.b, alpha * 0.85f);
+            }
+            drawLineQuad(p.x0, p.y0, p.x1, p.y1, 1.0f + 0.7f * u, 1.0f, 1.0f, 1.0f, alpha * 0.8f);
+            if (!buffLine)   // the strike's far end
+                drawLineQuad(p.x1 + nx * e, p.y1 + ny * e, p.x1 - nx * e, p.y1 - ny * e,
+                             1.5f, 1.0f, 1.0f, 1.0f, alpha * 0.85f);
+        }
+        if (buffLine) {
+            // A chevron in the buff's colour just short of the target: "this one buffs".
+            const float back = p.bodyRadius + 10.0f, s = 9.0f;
+            const float hx = p.x1 - tx * back, hy = p.y1 - ty * back;
+            for (int side = -1; side <= 1; side += 2)
+                drawLineQuad(hx - tx * s + nx * s * (float)side, hy - ty * s + ny * s * (float)side,
+                             hx, hy, 1.8f, bc.r, bc.g, bc.b, std::min(1.0f, alpha + 0.1f));
+        }
     }
     // Phase 3: an exposed Regulus shows two rings breathing in and out.
     for (const auto* m : manager.monsters) {

@@ -185,7 +185,19 @@ static void CheckBuffEffects() {
     std::printf("buff effects ok\n");
 }
 
+// The warning corridor (2026-12-04): its edges sit at the hit half-width,
+// readable from the first frame, brightening, closing in only at the very end.
+static void CheckWarnCorridor() {
+    namespace rp = regulus_look;
+    const float r = Monster::REGULUS_LASER_HIT_RADIUS;
+    assert(rp::WarnEdge(0.0f, r) == r && rp::WarnEdge(0.8f, r) == r);
+    assert(rp::WarnEdge(1.0f, r) < r * 0.3f);
+    assert(rp::WarnAlpha(0.0f) >= 0.4f && rp::WarnAlpha(1.0f) > rp::WarnAlpha(0.5f));
+    std::printf("warn corridor ok\n");
+}
+
 int main() {
+    CheckWarnCorridor();
     CheckInstantGrant();
     CheckBuffColors();
     CheckVolley();
